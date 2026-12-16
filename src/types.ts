@@ -88,27 +88,9 @@ export interface SponsorTimeHashedID {
     segments: SponsorTime[];
 }
 
-export interface ScheduledTime extends SponsorTime {
-    scheduledTime: number;
-}
-
 export interface PreviewBarOption {
     color: string;
     opacity: string;
-}
-
-export interface Registration {
-    message: string;
-    id: string;
-    allFrames: boolean;
-    js: string[];
-    css: string[];
-    matches: string[];
-}
-
-export interface BackgroundScriptContainer {
-    registerFirefoxContentScript: (opts: Registration) => void;
-    unregisterFirefoxContentScript: (id: string) => void;
 }
 
 export interface PortVideo {
@@ -229,16 +211,6 @@ export interface UploaderSkipRule {
     seconds: number;
     /** 是否启用 */
     enabled: boolean;
-}
-
-export interface SkipToTimeParams {
-    v: HTMLVideoElement;
-    skipTime: number[];
-    skippingSegments: SponsorTime[];
-    openNotice: boolean;
-    forceAutoSkip?: boolean;
-    unskipTime?: number;
-    forceNoAutoSkip?: boolean;
 }
 
 export interface ToggleSkippable {

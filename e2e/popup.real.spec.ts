@@ -23,7 +23,7 @@ test("@real popup remains globally floating on the real Bilibili player", async 
     const container = page.locator("#sponsorBlockPopupContainer");
     await expect(container).toHaveClass("sb-popup-floating");
     await expect.poll(() => container.evaluate((element) => element.parentElement === document.documentElement)).toBe(true);
-    await expect(popup.locator(".anticon-spin")).toHaveCount(0);
+    await expect(popup.locator(".sb-icon-spin")).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("normal.png") });
 
     await wideButton.click({ force: true });
