@@ -627,3 +627,77 @@ test('persists independent rule-engine resume preferences', async ({ extensionId
     await expect(extensionPage.locator('[data-rule-setting="skipResumeAction"]')).toHaveValue('manual');
     await expect(extensionPage.locator('[data-rule-setting="speedUpResumeAction"]')).toHaveValue('manual');
 });
+
+test("imports /api/mirror/nodes and sorts audited mirrors ahead of community mirrors", async ({
+    extensionContext,
+    extensionId,
+    extensionPage,
+    extensionServiceWorker,
+}) => {
+    const primaryAddress = `${permittedTestServerAddress}/primary`;
+    const auditedMirrorAddress = `${permittedTestServerAddress}/z-audited`;
+    const communityMirrorAddress = `${permittedTestServerAddress}/a-community`;
+    const feedUrl = `${permittedTestServerAddress}/api/mirror/nodes`;
+
+    await writeSyncStorage(extensionServiceWorker, {
+        serverPreferences: {
+            migratedFrom: "0.16.0",
+            primary: primaryAddress,
+            followOfficial: false,
+            excludedIds: [],
+            added: [communityMirrorAddress],
+        },
+    });
+
+    await extensionContext.route(feedUrl, async (route) => {
+        await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+                nodes: [
+                    { url: primaryAddress, type: "primary", name: "主站", online: true, ready: true },
+                    { url: `${permittedTestServerAddress}/offline`, type: "mirror", name: "Offline", online: false, ready: true },
+                    { url: auditedMirrorAddress, type: "mirror", name: "Audited Mirror", online: true, ready: true },
+                ],
+            }),
+        });
+    });
+
+    for (const addr of [primaryAddress, auditedMirrorAddress, communityMirrorAddress]) {
+        await extensionContext.route(`${addr}/api/ready`, async (route) => {
+            await route.fulfill({ status: 200, body: "OK" });
+        });
+    }
+
+    await openOptions(extensionPage, extensionId, "#advanced");
+
+    // Verify recommend modal opens & closes cleanly
+    await extensionPage.locator("#serverImportRecommendButton").click();
+    await expect(extensionPage.locator("#serverRecommendModal")).toBeVisible();
+    await extensionPage.locator("#serverRecommendCloseButton").click();
+    await expect(extensionPage.locator("#serverRecommendModal")).toBeHidden();
+
+    // Verify /api/mirror/nodes URL import filters offline nodes and marks audited mirrors
+    await extensionPage.locator("#serverImportInput").fill(feedUrl);
+    await extensionPage.locator("#serverImportButton").click();
+
+    const preview = extensionPage.locator("#serverImportPreview");
+    await expect(preview).toBeVisible();
+    await expect(preview.locator(".server-import-preview-item")).toHaveCount(2);
+    await expect(preview.locator(".server-node-badge.audited")).toHaveText("有审镜像");
+
+    await extensionPage.locator("#serverImportApplyButton").click();
+    await expect(preview).toBeHidden();
+
+    // Add a community mirror and check audited mirror appears before community mirror
+    await extensionPage.locator("#serverMirrorToggle").click();
+    await extensionPage.locator(".server-new-address").fill(communityMirrorAddress);
+    await extensionPage.locator(".server-add-button").click();
+
+    const mirrorRows = extensionPage.locator(".server-node-row");
+    await expect(mirrorRows).toHaveCount(2);
+    await expect(mirrorRows.nth(0)).toHaveAttribute("data-server-address", auditedMirrorAddress);
+    await expect(mirrorRows.nth(0).locator(".server-node-badge.audited")).toHaveText("有审镜像");
+    await expect(mirrorRows.nth(1)).toHaveAttribute("data-server-address", communityMirrorAddress);
+    await expect(mirrorRows.nth(1).locator(".server-node-badge").first()).toHaveText("自定义镜像");
+});
