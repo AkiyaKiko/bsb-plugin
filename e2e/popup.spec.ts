@@ -145,6 +145,7 @@ test("stays globally floating and preserves the open form across player modes", 
 test("stays open when player and sidebar elements are replaced", async ({ extensionPage }) => {
     const popup = await openEmbeddedPopup(extensionPage);
     const container = extensionPage.locator("#sponsorBlockPopupContainer");
+    const player = extensionPage.locator(".bpx-player-container");
 
     for (const [index, selector] of [".bpx-player-video-area", "#danmukuBox"].entries()) {
         await extensionPage.locator(selector).evaluate((host) => {
