@@ -773,6 +773,7 @@ function setupServerList(element: HTMLElement): void {
 
     resetButton.addEventListener("click", () => {
         if (!confirm(chrome.i18n.getMessage("areYouSureReset"))) return;
+        container.replaceChildren();
         resetServerList();
     });
 
@@ -804,6 +805,7 @@ function setupServerList(element: HTMLElement): void {
                     primaryInput.dataset.resolvedAddress = address;
                     if (saveButton) updatePrimaryServerSaveButton(primaryInput, saveButton);
                 }
+                refreshServerStatus();
                 setTimeout(() => probeServerNode(address), 100);
             })();
         } else if (button.dataset.serverAction === "check") {
@@ -1176,14 +1178,10 @@ function probeServerNode(address: string, button?: HTMLButtonElement): void {
     if (button) button.disabled = true;
     setServerNodeChecking(address);
 
-    chrome.runtime.sendMessage({ message: "probeServerNode", address }, (status: ServerRouterStatus) => {
+    chrome.runtime.sendMessage({ message: "probeServerNode", address }, () => {
         if (button) button.disabled = false;
-        if (chrome.runtime.lastError || !status) {
-            refreshServerStatus();
-            return;
-        }
-
-        renderServerStatus(status);
+        void chrome.runtime.lastError;
+        refreshServerStatus();
     });
 }
 
@@ -1203,11 +1201,14 @@ function setServerNodeChecking(address: string): void {
     if (state) setServerNodeState(state as HTMLElement, "checking");
 }
 
+let serverStatusRequest = 0;
+
 function refreshServerStatus(): void {
     if (!document.getElementById("serverNodeList")) return;
 
+    const request = ++serverStatusRequest;
     chrome.runtime.sendMessage({ message: "getServerStatus" }, (status: ServerRouterStatus) => {
-        if (chrome.runtime.lastError || !status) return;
+        if (chrome.runtime.lastError || !status || request !== serverStatusRequest) return;
         renderServerStatus(status);
     });
 }
@@ -1224,7 +1225,12 @@ function renderServerStatus(status: ServerRouterStatus): void {
     }
 
     const primaryInput = primaryRow.querySelector<HTMLInputElement>(".server-address-input");
-    const primaryAddress = normalizeServerAddress(getEffectiveServers().primary);
+    const servers = getEffectiveServers();
+    const primaryAddress = normalizeServerAddress(servers.primary);
+    const preferences = Config.config.serverPreferences;
+    const listAddresses = new Set(servers.mirrors.map(normalizeServerAddress));
+    const primaryInList = preferences.added.includes(primaryAddress);
+    if (primaryInList) listAddresses.add(primaryAddress);
     const primaryRole = primaryRow.querySelector<HTMLElement>(".server-node-role");
     const primaryKind = primaryAddress ? getServerKind(primaryAddress, getOfficialServers()) : "custom";
     primaryRow.dataset.serverKind = primaryKind;
@@ -1270,7 +1276,7 @@ function renderServerStatus(status: ServerRouterStatus): void {
     } else if (primary) {
         setServerNodeState(primaryHealth, primary.healthState);
         setServerRowState(primaryRow, primary.healthState);
-        primaryRow.classList.toggle("active", primary.active);
+        primaryRow.classList.toggle("active", primary.active && !primaryInList);
     } else {
         primaryHealth.className = "server-node-state";
         primaryHealth.textContent = chrome.i18n.getMessage("serverNodeUnknown");
@@ -1278,25 +1284,34 @@ function renderServerStatus(status: ServerRouterStatus): void {
         primaryRow.classList.remove("active");
     }
 
-    const mirrorAddresses = new Set(getEffectiveServers().mirrors.map(normalizeServerAddress));
-    const mirrors = status.nodes.filter((node) => node.address !== primaryAddress && mirrorAddresses.has(node.address));
-    count.textContent = chrome.i18n.getMessage("serverNodeCount", [String(mirrors.length)]);
+    const listedNodes = status.nodes.filter((node) => listAddresses.has(node.address));
+    const mirrors = listedNodes.filter((node) => node.address !== primaryAddress);
+    count.textContent = chrome.i18n.getMessage("serverNodeCount", [String(listedNodes.length)]);
     const mirrorHealth = getMirrorSummaryState(mirrors);
     mirrorState.hidden = mirrorHealth === null;
     setServerRowState(mirrorHeading, mirrorHealth);
     if (mirrorHealth) setServerNodeState(mirrorState, mirrorHealth);
-    container.replaceChildren();
-
-    if (mirrors.length === 0) {
+    if (listedNodes.length === 0) {
         const empty = document.createElement("div");
         empty.className = "server-empty-state";
         empty.textContent = chrome.i18n.getMessage("serverNodeEmpty");
-        container.append(empty);
+        container.replaceChildren(empty);
         return;
     }
 
-    for (const node of mirrors) {
-        const row = document.createElement("div");
+    // Router status is ordered by request priority. Keep existing rows in their original display order.
+    const rowsByAddress = new Map<string, HTMLElement>();
+    for (const row of container.querySelectorAll<HTMLElement>(".server-node-row")) {
+        rowsByAddress.set(row.dataset.serverAddress, row);
+    }
+    const listedAddresses = new Set(listedNodes.map((node) => node.address));
+    for (const [address, row] of rowsByAddress) {
+        if (!listedAddresses.has(address)) row.remove();
+    }
+    container.querySelector(".server-empty-state")?.remove();
+
+    for (const node of listedNodes) {
+        const row = rowsByAddress.get(node.address) ?? document.createElement("div");
         row.className = `server-node-row ${node.healthState}${node.active ? " active" : ""}`;
         row.dataset.serverAddress = node.address;
 
@@ -1344,14 +1359,19 @@ function renderServerStatus(status: ServerRouterStatus): void {
 
         const actions = document.createElement("div");
         actions.className = "server-node-actions";
+        const preferred = node.address === primaryAddress;
+        const promote = createServerNodeAction(preferred ? "serverNodePreferred" : "serverPromotePrimary", "promote");
+        const remove = createServerNodeAction("removeServer", "remove");
+        promote.disabled = preferred;
+        remove.disabled = preferred;
         actions.append(
-            createServerNodeAction("serverPromotePrimary", "promote"),
+            promote,
             createServerNodeAction("checkServerStatus", "check"),
-            createServerNodeAction("removeServer", "remove")
+            remove
         );
 
-        row.append(copy, statusBlock, actions);
-        container.append(row);
+        row.replaceChildren(copy, statusBlock, actions);
+        if (!row.parentElement) container.append(row);
     }
 }
 

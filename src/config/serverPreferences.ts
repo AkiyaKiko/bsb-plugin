@@ -93,10 +93,10 @@ export function promoteMirrorToPrimary(address: string): void {
     const currentPrimary = normalizeServerAddress(effective.primary);
     if (currentPrimary === normalizedTarget) return;
 
-    const remainingMirrors = [
+    const configuredAddresses = [
         ...(currentPrimary ? [currentPrimary] : []),
         ...effective.mirrors.map(normalizeServerAddress),
-    ].filter((item) => item && item !== normalizedTarget);
+    ].filter(Boolean);
 
     const preferences = Config.config.serverPreferences;
     const official = getOfficialServers();
@@ -108,7 +108,8 @@ export function promoteMirrorToPrimary(address: string): void {
         ...preferences,
         primary: normalizedTarget,
         followOfficial: isOfficial && preferences.followOfficial,
-        added: [...new Set(remainingMirrors)],
+        // Keep the selected list entry. resolveServers excludes the primary from request fallbacks.
+        added: [...new Set(configuredAddresses)],
     });
 }
 

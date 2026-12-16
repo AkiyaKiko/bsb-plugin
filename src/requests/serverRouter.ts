@@ -573,6 +573,8 @@ export class ServerRouter {
 
         if (signature !== this.state.nodeSignature) {
             const previousActiveAddress = this.state.activeAddress;
+            const previousPrimary = this.state.nodeSignature.split("\n", 1)[0];
+            const primary = addresses[0];
             const health = Object.fromEntries(
                 addresses
                     .filter((address) => this.state.health[address])
@@ -584,7 +586,9 @@ export class ServerRouter {
                 activeAddress: addresses.includes(previousActiveAddress) ? previousActiveAddress : "",
                 health,
             };
-            if (!this.state.activeAddress) {
+            if (primary && primary !== previousPrimary && this.isHealthy(primary)) {
+                this.state.activeAddress = primary;
+            } else if (!this.state.activeAddress) {
                 this.state.activeAddress = this.findAvailableNode(addresses, new Set()) ?? addresses[0] ?? "";
             }
             await this.persistState();

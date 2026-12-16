@@ -1084,6 +1084,10 @@ div[data-type="keybind-change"] .optionLabel {
 	--server-node-state-color: var(--server-node-checking);
 }
 
+.server-node-row.active {
+	--server-node-state-color: var(--server-node-active);
+}
+
 .server-node-address {
 	overflow: hidden;
 	color: var(--white);
