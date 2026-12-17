@@ -628,6 +628,93 @@ test('persists independent rule-engine resume preferences', async ({ extensionId
     await expect(extensionPage.locator('[data-rule-setting="speedUpResumeAction"]')).toHaveValue('manual');
 });
 
+test("promotes a mirror to primary and routes subsequent requests to it", async ({
+    extensionContext,
+    extensionId,
+    extensionPage,
+    extensionServiceWorker,
+}) => {
+    const primaryAddress = `${permittedTestServerAddress}/primary`;
+    const firstMirrorAddress = `${permittedTestServerAddress}/mirror-a`;
+    const secondMirrorAddress = `${permittedTestServerAddress}/mirror-b`;
+    const configuredAddresses = [primaryAddress, firstMirrorAddress, secondMirrorAddress];
+    const requestedUserInfoAddresses: string[] = [];
+    let promotedReadyRequests = 0;
+
+    await writeSyncStorage(extensionServiceWorker, {
+        serverPreferences: {
+            migratedFrom: "0.16.0",
+            primary: primaryAddress,
+            followOfficial: false,
+            excludedIds: [],
+            added: [firstMirrorAddress, secondMirrorAddress],
+        },
+    });
+
+    for (const address of configuredAddresses) {
+        await extensionContext.route(`${address}/api/ready`, async (route) => {
+            if (address === firstMirrorAddress) promotedReadyRequests += 1;
+            await route.fulfill({ status: 200, body: "OK" });
+        });
+        await extensionContext.route(`${address}/api/userInfo**`, async (route) => {
+            requestedUserInfoAddresses.push(address);
+            await route.fulfill({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify({ userName: "promoted" }),
+            });
+        });
+    }
+
+    await openOptions(extensionPage, extensionId, "#advanced");
+
+    const primaryRow = extensionPage.locator("#primaryServerRow");
+    const mirrorRows = extensionPage.locator(".server-node-row");
+
+    await expect(primaryRow.locator(".server-address-input")).toHaveValue(primaryAddress);
+    await expect(primaryRow).toHaveClass(/active/);
+
+    await extensionPage.locator("#serverMirrorToggle").click();
+    await expect(mirrorRows).toHaveCount(2);
+
+    await mirrorRows
+        .filter({ hasText: firstMirrorAddress })
+        .locator('[data-server-action="promote"]')
+        .click();
+
+    await expect.poll(() => promotedReadyRequests).toBeGreaterThanOrEqual(1);
+    await expect(primaryRow.locator(".server-address-input")).toHaveValue(firstMirrorAddress);
+    await expect(primaryRow).toHaveClass(/active/);
+    await expect(primaryRow).toHaveClass(/available/);
+    await expect(primaryRow).toHaveCSS("border-left-color", "rgb(62, 207, 142)");
+    await expect(primaryRow).toHaveCSS("animation-name", activeServerAnimationName);
+
+    await expect(mirrorRows).toHaveCount(2);
+    await expect(mirrorRows.filter({ hasText: firstMirrorAddress })).toHaveCount(0);
+    await expect(mirrorRows.filter({ hasText: primaryAddress })).toHaveCount(1);
+    await expect(mirrorRows.filter({ hasText: secondMirrorAddress })).toHaveCount(1);
+    await expect(extensionPage.locator(".server-node-row.active")).toHaveCount(0);
+
+    const response = await extensionPage.evaluate(
+        () =>
+            new Promise<{ status: number }>((resolve) => {
+                chrome.runtime.sendMessage(
+                    {
+                        message: "sendRequest",
+                        type: "GET",
+                        endpoint: "/api/userInfo",
+                        data: {},
+                        headers: {},
+                    },
+                    resolve
+                );
+            })
+    );
+
+    expect(response.status).toBe(200);
+    expect(requestedUserInfoAddresses).toEqual([firstMirrorAddress]);
+});
+
 test("imports /api/mirror/nodes and sorts audited mirrors ahead of community mirrors", async ({
     extensionContext,
     extensionId,
@@ -690,7 +777,7 @@ test("imports /api/mirror/nodes and sorts audited mirrors ahead of community mir
     await expect(preview).toBeHidden();
 
     // Add a community mirror and check audited mirror appears before community mirror
-    await extensionPage.locator("#serverMirrorToggle").click();
+    await expect(extensionPage.locator("#serverMirrorToggle")).toHaveAttribute("aria-expanded", "true");
     await extensionPage.locator(".server-new-address").fill(communityMirrorAddress);
     await extensionPage.locator(".server-add-button").click();
 

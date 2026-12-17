@@ -807,6 +807,7 @@ function setupServerList(element: HTMLElement): void {
                     primaryInput.dataset.resolvedAddress = address;
                     if (saveButton) updatePrimaryServerSaveButton(primaryInput, saveButton);
                 }
+                refreshServerStatus();
                 setTimeout(() => probeServerNode(address), 100);
             })();
         } else if (button.dataset.serverAction === "check") {
@@ -1458,18 +1459,17 @@ function checkPrimaryServerAddress(
     });
 }
 
+let serverStatusRequest = 0;
+
 function probeServerNode(address: string, button?: HTMLButtonElement): void {
+    serverStatusRequest += 1;
     if (button) button.disabled = true;
     setServerNodeChecking(address);
 
-    chrome.runtime.sendMessage({ message: "probeServerNode", address }, (status: ServerRouterStatus) => {
+    chrome.runtime.sendMessage({ message: "probeServerNode", address }, () => {
         if (button) button.disabled = false;
-        if (chrome.runtime.lastError || !status) {
-            refreshServerStatus();
-            return;
-        }
-
-        renderServerStatus(status);
+        void chrome.runtime.lastError;
+        refreshServerStatus();
     });
 }
 
@@ -1492,8 +1492,9 @@ function setServerNodeChecking(address: string): void {
 function refreshServerStatus(): void {
     if (!document.getElementById("serverNodeList")) return;
 
+    const request = ++serverStatusRequest;
     chrome.runtime.sendMessage({ message: "getServerStatus" }, (status: ServerRouterStatus) => {
-        if (chrome.runtime.lastError || !status) return;
+        if (chrome.runtime.lastError || !status || request !== serverStatusRequest) return;
         renderServerStatus(status);
     });
 }
