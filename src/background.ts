@@ -8,9 +8,10 @@ import { checkSponsorRegexConfigUpdate } from "./requests/background/sponsorRege
 import { callAPI, serverRouter } from "./requests/background-request-proxy";
 import { clearAllCacheBackground, segmentsCache, videoLabelCache } from "./requests/background/backgroundCache";
 import { getSegmentsBackground } from "./requests/background/segmentRequest";
-import { getVideoLabelBackground } from "./requests/background/videoLabelRequest";
+import { getVideoLabelBackground, getVideoLabelsBackground } from "./requests/background/videoLabelRequest";
 import { submitVote } from "./requests/background/voteRequest";
-import { CacheStats, NewVideoID } from "./types";
+import { BVID, CacheStats, NewVideoID } from "./types";
+import { parseBvidAndCidFromVideoId } from "./utils/videoIdUtils";
 import { setupWebDavAutoBackup } from "./backup/webdavAutoBackup";
 import { getHash } from "./utils/hash";
 import { initI18n, isExplicitLocale, loadLocaleCatalog } from "./utils/i18n";
@@ -240,6 +241,13 @@ function setupBackgroundRequestProxy() {
             return true;
         }
 
+        if (request.message === "getVideoLabels") {
+            getVideoLabelsBackground(request.videoIDs as BVID[], Boolean(request.refreshCache))
+                .then((labels) => callback({ labels }))
+                .catch(() => callback({ labels: {} }));
+            return true;
+        }
+
         if (request.message === "getSegments") {
             getSegmentsBackground(
                 request.videoID as NewVideoID,
@@ -269,6 +277,20 @@ function setupBackgroundRequestProxy() {
             clearAllCacheBackground()
                 .then(() => callback({ ok: true }))
                 .catch((error: Error) => callback({ ok: false, error: error.message }));
+            return true;
+        }
+
+        if (request.message === "clearVideoLabelCache") {
+            (async () => {
+                if (request.videoID) {
+                    const { bvId } = parseBvidAndCidFromVideoId(request.videoID as NewVideoID);
+                    if (bvId) await videoLabelCache.delete(bvId);
+                } else {
+                    await videoLabelCache.clear();
+                }
+            })()
+                .then(() => callback({ ok: true }))
+                .catch(() => callback({ ok: false }));
             return true;
         }
 
