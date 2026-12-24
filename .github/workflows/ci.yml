@@ -6,18 +6,52 @@ on:
       - "**"
     tags-ignore:
       - "**"
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
   pull_request:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
 
   build:
     name: Create artifacts
     runs-on: ubuntu-latest
+    outputs:
+      safari: ${{ steps.changes.outputs.safari }}
 
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+          fetch-depth: 0
+      - id: changes
+        name: Detect Safari changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        shell: bash
+        run: |
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "safari=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ -z "$BASE_SHA" || "$BASE_SHA" == "0000000000000000000000000000000000000000" ]] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            echo "safari=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --name-only "$BASE_SHA" "$GITHUB_SHA" | grep -Eq '^(safari/|scripts/.*safari|webpack/|package(-lock)?\.json$)'; then
+            echo "safari=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "safari=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
@@ -32,14 +66,12 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Build release-format browser packages
-        env:
-          CHROME_CRX_PRIVATE_KEY: ${{ secrets.CHROME_CRX_PRIVATE_KEY }}
+      - name: Build browser packages
         shell: bash
         run: |
           mkdir -p builds release-assets
 
-          # Chrome / Edge (CRX3 signed with repo key when secret is available)
+          # Chrome / Edge (unsigned ZIP; CRX signing and Chrome Web Store uploads are done manually)
           npm run clean
           npm run build:chrome
           test -s dist/manifest.json
@@ -48,13 +80,7 @@ jobs:
             --artifacts-dir builds \
             --filename chrome-extension.zip \
             --overwrite-dest
-          if [[ -n "${CHROME_CRX_PRIVATE_KEY:-}" ]]; then
-            node scripts/pack-crx3.mjs \
-              --input builds/chrome-extension.zip \
-              --output release-assets/ChromeExtension.crx
-          else
-            echo "::notice::CHROME_CRX_PRIVATE_KEY unavailable (e.g. fork PR); skipping ChromeExtension.crx signing"
-          fi
+          cp builds/chrome-extension.zip release-assets/ChromeExtension.zip
 
           # Firefox (unsigned ZIP; signed XPI comes from AMO at store publish time)
           npm run clean
@@ -67,12 +93,11 @@ jobs:
             --overwrite-dest
           cp builds/firefox-extension.zip release-assets/FirefoxExtension.zip
 
-      - name: Upload Chrome CRX artifact
-        if: ${{ hashFiles('release-assets/ChromeExtension.crx') != '' }}
+      - name: Upload Chrome ZIP artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ChromeExtension.crx
-          path: release-assets/ChromeExtension.crx
+          name: ChromeExtension.zip
+          path: release-assets/ChromeExtension.zip
 
       - name: Upload Firefox ZIP artifact
         uses: actions/upload-artifact@v4
@@ -83,6 +108,7 @@ jobs:
   safari:
     name: Build Safari macOS app
     needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.build.outputs.safari == 'true' }}
     runs-on: macos-15-intel
     timeout-minutes: 30
     env:
