@@ -224,15 +224,17 @@ select {
  * Close popup button when displayed in-page (top-right corner)
  */
 .sbCloseButton {
+	display: grid;
+	place-items: center;
+	flex: 0 0 auto;
+	width: 30px;
+	height: 30px;
 	background: transparent;
 	border: 0;
-	padding: 8px;
+	padding: 0;
+	margin-left: auto;
 	cursor: pointer;
-	position: absolute;
-	top: 6px;
-	right: 6px;
 	opacity: 0.6;
-	z-index: 2;
 	border-radius: var(--sb-radius-input);
 	corner-shape: var(--sb-corner-normal);
 	transition: opacity 0.15s ease, background-color 0.15s ease;
@@ -259,9 +261,6 @@ select {
 	background-color: var(--sb-surface);
 	border-bottom: 1px solid var(--sb-border);
 }
-#sponsorBlockPopupContainer .sbPopupLogo {
-	padding-right: 38px;
-}
 .sbPopupBrand {
 	display: flex;
 	align-items: center;
@@ -273,7 +272,7 @@ select {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
-.sbPopupLogo img {
+.sbPopupBrand img {
 	margin: 0;
 	width: 26px;
 	height: 26px;
