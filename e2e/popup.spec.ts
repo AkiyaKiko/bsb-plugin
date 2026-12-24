@@ -188,3 +188,51 @@ test("floats over a short wide player and closes when opening the submission edi
     await expect(extensionPage.locator("#submissionNoticeContainer")).toHaveCount(1);
     await expect(container).toHaveCount(0);
 });
+
+test("omits inner iframe border, syncs light theme, and clamps within narrow short viewports", async ({
+    extensionPage,
+    extensionServiceWorker,
+}) => {
+    await writeSyncStorage(extensionServiceWorker, { darkMode: true });
+    const popup = await openEmbeddedPopup(extensionPage);
+    const container = extensionPage.locator("#sponsorBlockPopupContainer");
+    const frame = container.locator("iframe");
+
+    await expect(container).toHaveAttribute("data-theme", "dark");
+    await expect.poll(() =>
+        frame.evaluate((iframe) => ({
+            borderTopWidth: getComputedStyle(iframe).borderTopWidth,
+            borderRadius: getComputedStyle(iframe).borderRadius,
+        }))
+    ).toEqual({ borderTopWidth: "0px", borderRadius: "0px" });
+
+    await writeSyncStorage(extensionServiceWorker, { darkMode: false });
+    await expect(container).toHaveAttribute("data-theme", "light");
+    await expect(container).toHaveCSS("background-color", "rgb(245, 246, 248)");
+
+    await extensionPage.setViewportSize({ width: 360, height: 320 });
+    await expect.poll(async () => {
+        const bounds = await container.boundingBox();
+        return bounds && bounds.x >= 0 && bounds.x + bounds.width <= 360 && bounds.y >= 0 && bounds.y + bounds.height <= 320;
+    }).toBe(true);
+    await expect.poll(() => frame.evaluate((iframe) => iframe.offsetHeight)).toBeLessThanOrEqual(320 - 26);
+    await expect.poll(() => popup.locator("html").evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
+});
+
+test("marks exiting popup inert, closes immediately under reduced motion, and handles rapid reopen", async ({
+    extensionPage,
+}) => {
+    const popup = await openEmbeddedPopup(extensionPage);
+    const container = extensionPage.locator("#sponsorBlockPopupContainer");
+
+    await popup.locator(".sbCloseButton").click();
+    await extensionPage.locator("#infoButton").click();
+    await expect(container).toHaveCount(1);
+    await expect(container).toHaveJSProperty("inert", false);
+    await expect(popup.locator("#mainControls")).toBeVisible();
+
+    await extensionPage.emulateMedia({ reducedMotion: "reduce" });
+    await popup.locator(".sbCloseButton").click();
+    await expect(container).toHaveCount(0);
+    await expect(extensionPage.locator("#infoButton")).toBeVisible();
+});

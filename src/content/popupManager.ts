@@ -3,10 +3,16 @@ import { CONTENT_EVENTS } from "./app/events";
 
 let popup: HTMLDivElement = null;
 let observer: MutationObserver = null;
+let observerSubtree: boolean | null = null;
 let popupFrameMessageCleanup: (() => void) | null = null;
 let initialised = false;
 let closingPopup: HTMLDivElement = null;
 let closingPopupTimer: number | null = null;
+
+const POPUP_MAX_CONTENT_HEIGHT = 600;
+const POPUP_LOADING_FALLBACK_HEIGHT = 500;
+const POPUP_LOADING_FALLBACK_MS = 5000;
+const POPUP_VIEWPORT_GAP_VERTICAL = 26;
 
 export function registerPopupManager(): void {
     const app = getContentApp();
@@ -38,7 +44,6 @@ function openInfoMenu(): void {
     frame.width = "374";
     frame.style.height = "150px";
     frame.style.border = "0";
-    frame.style.borderRadius = "6px";
     popup.appendChild(frame);
     popupFrameMessageCleanup = listenForPopupFrameSize(frame, popupContainer);
     frame.addEventListener("load", () => {
@@ -51,11 +56,19 @@ function openInfoMenu(): void {
     });
     frame.src = chrome.runtime.getURL("popup.html");
     updateHost();
+    document.addEventListener("fullscreenchange", updateHost);
+}
+
+function observeHost(host: HTMLElement): void {
+    if (!popup) return;
+    const needsSubtree = host !== document.documentElement;
+    if (observer && observerSubtree === needsSubtree) return;
+    observer?.disconnect();
+    observerSubtree = needsSubtree;
     observer = new MutationObserver(() => {
         if (popup && !popup.isConnected) updateHost();
     });
-    observer.observe(document.documentElement, { childList: true, subtree: true });
-    document.addEventListener("fullscreenchange", updateHost);
+    observer.observe(document.documentElement, { childList: true, subtree: needsSubtree });
 }
 
 function updateHost(): void {
@@ -65,6 +78,7 @@ function updateHost(): void {
     const fullscreenPlayer = fullscreen?.isConnected && !(fullscreen instanceof HTMLVideoElement) && player &&
         (player.contains(fullscreen) || fullscreen.contains(player));
     const host = fullscreenPlayer ? fullscreen : document.documentElement;
+    observeHost(host);
     if (popup.parentElement === host) return;
 
     // Preserve iframe state where supported; detached hosts require a reload.
@@ -81,6 +95,7 @@ function closeInfoMenu(): void {
     if (!popup) return;
     observer?.disconnect();
     observer = null;
+    observerSubtree = null;
     popupFrameMessageCleanup?.();
     popupFrameMessageCleanup = null;
     document.removeEventListener("fullscreenchange", updateHost);
@@ -94,6 +109,8 @@ function closeInfoMenu(): void {
         closing.remove();
     } else {
         closingPopup = closing;
+        closing.setAttribute("aria-hidden", "true");
+        closing.inert = true;
         closing.classList.add("sb-popup-exiting");
         closing.addEventListener("animationend", finishPopupClose, { once: true });
         closingPopupTimer = window.setTimeout(finishPopupClose, 500);
@@ -106,34 +123,53 @@ function listenForPopupFrameSize(frame: HTMLIFrameElement, popupContainer: HTMLD
     const extensionOrigin = new URL(chrome.runtime.getURL("popup.html")).origin;
     let contentHeight = 150;
     let hasReportedSize = false;
+    let loadingPopupTimer: number | null = null;
 
     const updateFrameHeight = () => {
         if (popup !== popupContainer || !frame.isConnected) return;
 
-        const maxHeight = Math.max(1, Math.min(598, window.innerHeight - 26));
+        const maxHeight = Math.max(1, Math.min(POPUP_MAX_CONTENT_HEIGHT, window.innerHeight - POPUP_VIEWPORT_GAP_VERTICAL));
         frame.style.height = `${Math.ceil(Math.min(contentHeight, maxHeight))}px`;
     };
+
+    const revealPopup = () => {
+        if (loadingPopupTimer !== null) {
+            window.clearTimeout(loadingPopupTimer);
+            loadingPopupTimer = null;
+        }
+        if (popup !== popupContainer) return;
+        popupContainer.removeAttribute("aria-hidden");
+        popupContainer.inert = false;
+        popupContainer.classList.remove("sb-popup-loading");
+    };
+
+    loadingPopupTimer = window.setTimeout(() => {
+        loadingPopupTimer = null;
+        if (popup !== popupContainer) return;
+        if (!hasReportedSize) {
+            contentHeight = POPUP_LOADING_FALLBACK_HEIGHT;
+            updateFrameHeight();
+        }
+        revealPopup();
+    }, POPUP_LOADING_FALLBACK_MS);
 
     const onMessage = (event: MessageEvent) => {
         if (event.origin !== extensionOrigin || event.source !== frame.contentWindow) return;
         if (event.data?.type !== "SB_POPUP_RESIZE") return;
 
+        const theme = event.data.theme;
+        if (theme === "light" || theme === "dark") {
+            popupContainer.dataset.theme = theme;
+        }
+
         const height = event.data.height;
         if (typeof height !== "number" || !Number.isFinite(height) || height < 1 || height > 10000) return;
         contentHeight = Math.ceil(height);
-        const isFirstSize = !hasReportedSize;
         hasReportedSize = true;
 
-        const borderColor = event.data.borderColor;
-        if (typeof borderColor === "string" && CSS.supports("color", borderColor)) {
-            frame.style.border = `1px solid ${borderColor}`;
-        }
-
         updateFrameHeight();
-        if (isFirstSize && popup === popupContainer) {
-            popupContainer.removeAttribute("aria-hidden");
-            popupContainer.inert = false;
-            popupContainer.classList.remove("sb-popup-loading");
+        if (loadingPopupTimer !== null || popupContainer.classList.contains("sb-popup-loading")) {
+            revealPopup();
         }
     };
 
@@ -142,6 +178,10 @@ function listenForPopupFrameSize(frame: HTMLIFrameElement, popupContainer: HTMLD
     updateFrameHeight();
 
     return () => {
+        if (loadingPopupTimer !== null) {
+            window.clearTimeout(loadingPopupTimer);
+            loadingPopupTimer = null;
+        }
         window.removeEventListener("message", onMessage);
         window.removeEventListener("resize", updateFrameHeight);
     };
