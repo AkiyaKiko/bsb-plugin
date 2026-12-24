@@ -20,7 +20,8 @@
 	max-height: min(602px, calc(100dvh - 24px));
 	margin: 0;
 	z-index: 2147482999;
-	border-radius: 14px;
+	border-radius: 28px;
+	corner-shape: superellipse(1.322);
 	border: 1px solid rgba(0, 174, 236, 0.3);
 	background: #111216;
 	box-shadow: 0 18px 48px rgba(12, 15, 22, 0.48),
