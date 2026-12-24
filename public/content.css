@@ -16,10 +16,10 @@
 	right: 12px;
 	width: min(374px, calc(100vw - 24px));
 	height: auto;
-	max-height: min(600px, calc(100vh - 24px));
-	max-height: min(600px, calc(100dvh - 24px));
+	max-height: min(602px, calc(100vh - 24px));
+	max-height: min(602px, calc(100dvh - 24px));
 	margin: 0;
-	z-index: 2147483000;
+	z-index: 2147482999;
 	border-radius: 14px;
 	border: 1px solid rgba(0, 174, 236, 0.3);
 	background: #111216;
@@ -30,6 +30,14 @@
 	transform-origin: right center;
 	animation: sb-popup-enter 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
 	transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+#sponsorBlockPopupContainer[data-theme="light"] {
+	border-color: rgba(0, 134, 179, 0.28);
+	background: #f5f6f8;
+	box-shadow: 0 16px 40px rgba(24, 25, 28, 0.16),
+		0 2px 12px rgba(0, 134, 179, 0.12),
+		inset 0 0 0 1px rgba(232, 83, 130, 0.06);
 }
 
 #sponsorBlockPopupContainer.sb-popup-loading {
@@ -45,14 +53,21 @@
 		inset 0 0 0 1px rgba(251, 114, 153, 0.1);
 }
 
+#sponsorBlockPopupContainer[data-theme="light"]:hover {
+	border-color: rgba(0, 134, 179, 0.45);
+	box-shadow: 0 18px 44px rgba(24, 25, 28, 0.2),
+		0 3px 16px rgba(0, 134, 179, 0.16),
+		inset 0 0 0 1px rgba(232, 83, 130, 0.1);
+}
+
 #sponsorBlockPopupContainer iframe {
 	display: block;
 	box-sizing: border-box;
 	border: 0;
 	width: 100%;
 	height: auto;
-	max-height: min(598px, calc(100vh - 26px));
-	max-height: min(598px, calc(100dvh - 26px));
+	max-height: min(600px, calc(100vh - 26px));
+	max-height: min(600px, calc(100dvh - 26px));
 }
 
 /* 退出动画 */

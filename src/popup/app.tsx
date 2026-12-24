@@ -55,12 +55,23 @@ function app() {
     const portVideoRef = React.createRef<PortVideoSection>();
     const submitBoxRef = React.createRef<SubmitBox>();
 
-    const [darkMode, setDarkMode] = React.useState<boolean>(() => Config.config?.darkMode ?? true);
-
     React.useEffect(() => {
-        document.documentElement.dataset.theme = darkMode ? "dark" : "light";
-        void setMessageNotice(darkMode);
-    }, [darkMode]);
+        const applyTheme = (isDark: boolean) => {
+            document.documentElement.dataset.theme = isDark ? "dark" : "light";
+            void setMessageNotice(isDark);
+        };
+        applyTheme(Config.config?.darkMode ?? true);
+        const onDarkModeChange = (changes: StorageChangesObject) => {
+            if ("darkMode" in changes) {
+                applyTheme(Boolean(changes.darkMode.newValue));
+            }
+        };
+        Config.configSyncListeners.push(onDarkModeChange);
+        return () => {
+            const index = Config.configSyncListeners.indexOf(onDarkModeChange);
+            if (index >= 0) Config.configSyncListeners.splice(index, 1);
+        };
+    }, []);
 
     React.useEffect(() => {
         if (window === window.top) return undefined;
@@ -69,6 +80,8 @@ function app() {
         const body = document.body;
         const appRoot = document.getElementById("app");
         let scheduledFrame: number | null = null;
+        let lastHeight: number | null = null;
+        let lastTheme: "dark" | "light" | null = null;
 
         const sendSize = () => {
             scheduledFrame = null;
@@ -78,9 +91,12 @@ function app() {
                 body.offsetHeight,
                 appRoot?.scrollHeight ?? 0
             );
-            const borderColor = window.getComputedStyle(root).getPropertyValue("--sb-border").trim();
+            const theme: "dark" | "light" = root.dataset.theme === "light" ? "light" : "dark";
+            if (height === lastHeight && theme === lastTheme) return;
 
-            window.parent.postMessage({ type: "SB_POPUP_RESIZE", height, borderColor }, "*");
+            lastHeight = height;
+            lastTheme = theme;
+            window.parent.postMessage({ type: "SB_POPUP_RESIZE", height, theme }, "*");
         };
 
         const scheduleSize = () => {
@@ -96,8 +112,6 @@ function app() {
         mutationObserver.observe(appRoot ?? body, {
             childList: true,
             subtree: true,
-            characterData: true,
-            attributes: true,
         });
         mutationObserver.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
 
@@ -111,19 +125,6 @@ function app() {
             window.removeEventListener("load", scheduleSize);
             window.removeEventListener("resize", scheduleSize);
             if (scheduledFrame !== null) window.cancelAnimationFrame(scheduledFrame);
-        };
-    }, []);
-
-    React.useEffect(() => {
-        const onDarkModeChange = (changes: StorageChangesObject) => {
-            if ("darkMode" in changes) {
-                setDarkMode(Boolean(changes.darkMode.newValue));
-            }
-        };
-        Config.configSyncListeners.push(onDarkModeChange);
-        return () => {
-            const index = Config.configSyncListeners.indexOf(onDarkModeChange);
-            if (index >= 0) Config.configSyncListeners.splice(index, 1);
         };
     }, []);
 
